@@ -99,9 +99,11 @@ input[type="text"], input[type="number"] {
 .btn.ghost { background: transparent; color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 .err { color: var(--err); margin: 0 0 12px; min-height: 1.7em; font-size: .92rem; }
-.verses { display: grid; gap: 10px; margin-bottom: 16px; }
-.vrow { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 10px; align-items: center; }
-.vrow label { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+textarea {
+  font: inherit; line-height: 1.8; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 10px 12px; width: 100%; min-width: 0; resize: vertical;
+}
 .tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; margin-bottom: 14px; }
 .sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 12px; overflow: auto; text-align: center; min-height: 160px; }
 .sheet img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
@@ -188,7 +190,11 @@ input[type="text"], input[type="number"] {
       <button class="btn ghost" type="button" id="btnExample">例を入れる</button>
     </div>
     <form id="form2" novalidate>
-      <div class="verses" id="verseList"></div>
+      <div class="field">
+        <label for="inVerses">句（1行に1句、Enterで改行）</label>
+        <textarea id="inVerses" lang="ja" rows="8" spellcheck="false" placeholder="1行に1句ずつ入力&#10;（空の行は無視します）"></textarea>
+        <p class="hint" id="countHint"></p>
+      </div>
       <p class="err" id="err2" role="alert"></p>
       <div class="actions">
         <button class="btn ghost" type="button" id="btnBack1">戻る</button>
@@ -407,56 +413,41 @@ input[type="text"], input[type="number"] {
     state.name = $('inName').value.trim();
     buildStep2();
     show(2);
-    const first = $('v-0');
-    if (first) first.focus();
+    $('inVerses').focus();
   });
 
   /* ---------- 2. 句の入力 ---------- */
-  function layoutHintText() {
-    const n = state.n;
+  function layoutHintText(n) {
+    if (n < 1) return '';
     if (state.rows === 2 && n >= 2) {
       const top = Math.ceil(n / 2);
-      return '上段：1〜' + top + '句目 ／ 下段：' + (top + 1) + (n > top + 1 ? '〜' + n : '') + '句目';
+      return '上段 ' + top + '句 ／ 下段 ' + (n - top) + '句';
     }
-    return '1段：1〜' + n + '句目（右から左へ）';
+    return '1段に ' + n + '句（右から左へ）';
+  }
+  // 改行ごとに1句。空の行は無視する
+  function readVerses() {
+    return $('inVerses').value.split(/\r?\n/).map((s) => s.trim().slice(0, 80)).filter(Boolean);
+  }
+  function updateCount() {
+    const c = readVerses().length;
+    let t = c + '句';
+    if (c && c !== state.n) t += '（設定は' + state.n + '句です。入力した' + c + '句で作成します）';
+    $('countHint').textContent = t;
+    $('layoutHint').textContent = layoutHintText(c);
   }
   function buildStep2() {
-    const list = $('verseList');
-    list.textContent = '';
-    for (let i = 0; i < state.n; i++) {
-      const row = document.createElement('div');
-      row.className = 'vrow';
-      const lab = document.createElement('label');
-      lab.htmlFor = 'v-' + i;
-      lab.textContent = (i + 1) + '句目';
-      const inp = document.createElement('input');
-      inp.type = 'text';
-      inp.id = 'v-' + i;
-      inp.lang = 'ja';
-      inp.maxLength = 80;
-      inp.autocomplete = 'off';
-      inp.value = state.verses[i] || '';
-      inp.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
-        ev.preventDefault();
-        const next = $('v-' + (i + 1));
-        if (next) next.focus(); else $('form2').requestSubmit();
-      });
-      row.appendChild(lab);
-      row.appendChild(inp);
-      list.appendChild(row);
-    }
-    $('layoutHint').textContent = layoutHintText();
+    const ta = $('inVerses');
+    ta.value = state.verses.join('\n');
+    ta.rows = Math.min(20, Math.max(8, state.n + 2));
     $('err2').textContent = '';
+    updateCount();
   }
-  function readVerses() {
-    const v = [];
-    for (let i = 0; i < state.n; i++) v.push($('v-' + i).value);
-    return v;
-  }
+  $('inVerses').addEventListener('input', updateCount);
   $('btnExample').addEventListener('click', () => {
-    for (let i = 0; i < Math.min(state.n, EX.length); i++) $('v-' + i).value = EX[i];
+    $('inVerses').value = EX.slice(0, Math.max(1, Math.min(state.n, EX.length))).join('\n');
     $('err2').textContent = '';
+    updateCount();
   });
   $('btnBack1').addEventListener('click', () => {
     state.verses = readVerses();
@@ -466,12 +457,18 @@ input[type="text"], input[type="number"] {
   $('form2').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = readVerses();
-    if (!v.some((s) => s.trim())) {
+    if (!v.length) {
       $('err2').textContent = '句を1つ以上入力してください。';
-      $('v-0').focus();
+      $('inVerses').focus();
+      return;
+    }
+    if (v.length > 100) {
+      $('err2').textContent = '句は100句までです。現在 ' + v.length + '句あります。';
+      $('inVerses').focus();
       return;
     }
     state.verses = v;
+    state.n = v.length;
     saveCurrent();
     syncOpts();
     show(3);
@@ -481,17 +478,25 @@ input[type="text"], input[type="number"] {
   /* ---------- 3. 仕上がり：縦書きをcanvasに描く ---------- */
   const FONT = '"Shippori Mincho","Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif';
   const ROT = new Set(Array.from('ー－―—‐−─~〜～…⋯（）()「」『』［］[]{}｛｝〈〉《》【】〔〕:：;；=＝-'));
-  const PUNCT = new Set(Array.from('、。，．,.'));
+  const PUNCT = new Set(Array.from('、。，．'));
   const SMALL = new Set(Array.from('ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ'));
 
+  // 全角は1マス、半角（英数字・記号・半角カナ）は約半分の高さ。入力した幅のまま並べる
+  const HALF = /[!-~｡-ﾟ]/;
+  function advOf(ch, charH) {
+    if (ch === '　') return charH;
+    if (/\s/.test(ch)) return charH * 0.5;
+    if (HALF.test(ch)) return charH * 0.65;
+    return charH;
+  }
   function adv(text, charH) {
     let a = 0;
-    for (const ch of Array.from(text)) a += /\s/.test(ch) ? charH * 0.6 : charH;
+    for (const ch of Array.from(text)) a += advOf(ch, charH);
     return a;
   }
   // targetLen を渡すと、その長さに文字を均等に割り付ける（均等割り付け）
   function drawVertical(ctx, text, cx, topY, fs, charH, targetLen) {
-    const items = Array.from(text).map((ch) => ({ ch, w: /\s/.test(ch) ? charH * 0.6 : charH }));
+    const items = Array.from(text).map((ch) => ({ ch, w: advOf(ch, charH) }));
     const total = items.reduce((a, it) => a + it.w, 0);
     let gap = 0, y = topY;
     if (targetLen && items.length > 1) gap = Math.max(0, (targetLen - total) / (items.length - 1));
@@ -499,7 +504,7 @@ input[type="text"], input[type="number"] {
     for (const it of items) {
       const ch = it.ch;
       if (/\s/.test(ch)) { y += it.w + gap; continue; }
-      const cy = y + charH / 2;
+      const cy = y + it.w / 2;
       if (ROT.has(ch)) {
         ctx.save();
         ctx.translate(cx, cy);
