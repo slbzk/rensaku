@@ -1,0 +1,568 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>俳句連作メーカー</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@400;600&display=swap">
+<style>
+/* Layout: 1カラムの作業画面。上に3段階の進行表示、その下に設定→句の入力→仕上がりの順で切り替える。
+   見出し横に縦書きの句を一つだけ置き、他は静かな藍と紙の配色にまとめる。 */
+:root {
+  --bg: #f4f5f8;
+  --surface: #ffffff;
+  --paper: #ffffff;
+  --fg: #1c2230;
+  --muted: #596377;
+  --line: #d3d8e2;
+  --accent: #27476e;
+  --accent-fg: #ffffff;
+  --err: #a3302a;
+  --display: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  --body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d;
+    --surface: #1a2029;
+    --fg: #e6e9f0;
+    --muted: #9aa4b8;
+    --line: #2e3644;
+    --accent: #8fb2da;
+    --accent-fg: #0f1620;
+    --err: #ef8a82;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d;
+  --surface: #1a2029;
+  --fg: #e6e9f0;
+  --muted: #9aa4b8;
+  --line: #2e3644;
+  --accent: #8fb2da;
+  --accent-fg: #0f1620;
+  --err: #ef8a82;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 16px/1.7 var(--body);
+  padding-block: clamp(20px, 5vw, 48px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 720px; margin: 0 auto; display: grid; gap: 24px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.head > div { min-width: 0; }
+h1 { font: 600 clamp(1.7rem, 6vw, 2.3rem)/1.3 var(--display); margin: 0; letter-spacing: .06em; }
+.lead { color: var(--muted); margin: .5rem 0 0; font-size: .95rem; text-wrap: balance; }
+.sample {
+  writing-mode: vertical-rl;
+  font-family: var(--display);
+  color: var(--muted);
+  font-size: 1rem;
+  letter-spacing: .2em;
+  line-height: 1.8;
+  flex: none;
+}
+.sample p { margin: 0 0 0 .7em; }
+.steps { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; font-size: .85rem; }
+.steps li { flex: 1; min-width: 0; padding-top: 8px; border-top: 2px solid var(--line); color: var(--muted); }
+.steps li[aria-current="step"] { border-top-color: var(--accent); color: var(--fg); font-weight: 500; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: clamp(16px, 4vw, 28px); }
+.panel h2 { font: 600 1.15rem/1.4 var(--display); margin: 0 0 18px; letter-spacing: .04em; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
+.field { display: grid; gap: 6px; margin-bottom: 18px; min-width: 0; align-content: start; }
+.field > label, .legend { font-weight: 500; font-size: .92rem; }
+input[type="text"], input[type="number"] {
+  font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 10px 12px; width: 100%; min-width: 0;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { color: var(--muted); font-size: .85rem; margin: 0; }
+.seg { position: relative; display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; width: fit-content; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { padding: 9px 26px; cursor: pointer; font-weight: 400; }
+.seg input:checked + label { background: var(--accent); color: var(--accent-fg); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.btn {
+  font: 500 1rem var(--body); border-radius: 6px; padding: 10px 24px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer;
+}
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.err { color: var(--err); margin: 0 0 12px; min-height: 1.7em; font-size: .92rem; }
+.verses { display: grid; gap: 10px; margin-bottom: 16px; }
+.vrow { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 10px; align-items: center; }
+.vrow label { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; margin-bottom: 14px; }
+.sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 12px; overflow: auto; text-align: center; min-height: 160px; }
+.sheet img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.opt { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.status { min-height: 1.7em; margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
+</style>
+
+<div class="wrap" lang="ja">
+  <header class="head">
+    <div>
+      <h1>俳句連作メーカー</h1>
+      <p class="lead">句を入れると縦書きの一枚にまとめます。PDFかPNGで保存できます。</p>
+    </div>
+    <div class="sample" aria-hidden="true">
+      <p>古池や</p>
+      <p>蛙飛びこむ</p>
+      <p>水の音</p>
+    </div>
+  </header>
+
+  <ol class="steps" aria-label="進行状況">
+    <li aria-current="step">1 設定</li>
+    <li>2 句の入力</li>
+    <li>3 仕上がり</li>
+  </ol>
+
+  <section id="s1" class="panel" aria-labelledby="h1a">
+    <h2 id="h1a">設定</h2>
+    <form id="form1" novalidate>
+      <div class="pair">
+        <div class="field">
+          <label for="inN">句数</label>
+          <input id="inN" type="number" inputmode="numeric" min="1" max="100" step="1" value="5">
+          <p class="hint">1〜100の整数</p>
+        </div>
+        <div class="field">
+          <span class="legend" id="rowsLegend">段数</span>
+          <div class="seg" role="radiogroup" aria-labelledby="rowsLegend">
+            <input type="radio" name="rows" id="rows1" value="1" checked><label for="rows1">1段</label>
+            <input type="radio" name="rows" id="rows2" value="2"><label for="rows2">2段</label>
+          </div>
+          <p class="hint" id="rowsHint"></p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="inTitle">タイトル</label>
+        <input id="inTitle" type="text" maxlength="40" placeholder="例：冬の朝" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="inName">俳号</label>
+        <input id="inName" type="text" maxlength="20" placeholder="例：春風" autocomplete="off">
+      </div>
+      <p class="err" id="err1" role="alert"></p>
+      <div class="actions"><button class="btn" type="submit">決定</button></div>
+    </form>
+  </section>
+
+  <section id="s2" class="panel" aria-labelledby="h2a" hidden>
+    <h2 id="h2a">句の入力</h2>
+    <div class="tools">
+      <p class="hint" id="layoutHint"></p>
+      <button class="btn ghost" type="button" id="btnExample">例を入れる</button>
+    </div>
+    <form id="form2" novalidate>
+      <div class="verses" id="verseList"></div>
+      <p class="err" id="err2" role="alert"></p>
+      <div class="actions">
+        <button class="btn ghost" type="button" id="btnBack1">戻る</button>
+        <button class="btn" type="submit">決定</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="s3" class="panel" aria-labelledby="h3a" hidden>
+    <h2 id="h3a">仕上がり</h2>
+    <div class="tools">
+      <label class="opt"><input type="checkbox" id="optNum"> 句の番号を入れる</label>
+    </div>
+    <div class="sheet"><img id="sheetImg" alt="縦書きの俳句連作"></div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <div class="actions" id="saveBtns">
+      <button class="btn" type="button" id="btnPng">PNGで保存</button>
+      <button class="btn" type="button" id="btnPdf">PDFで保存</button>
+    </div>
+    <p class="hint" id="noSave" hidden>この画面ではファイル保存を使えません。上の画像を長押し（または右クリック）して保存するか、Claudeのアプリやブラウザでこのページを開いてください。</p>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="btnBack2">句を直す</button>
+      <button class="btn ghost" type="button" id="btnBack1b">設定を直す</button>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'haiku-renzoku-v1';
+  const state = { n: 5, rows: 1, title: '', name: '', verses: [] };
+  // 例の句はいずれも著作権の切れた古典
+  const EX = [
+    '古池や蛙飛びこむ水の音',
+    '閑さや岩にしみ入る蝉の声',
+    '菜の花や月は東に日は西に',
+    '痩蛙まけるな一茶是に有り',
+    '五月雨をあつめて早し最上川',
+    '名月をとってくれろと泣く子かな'
+  ];
+
+  function loadState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!s || typeof s !== 'object') return;
+      if (Number.isInteger(s.n) && s.n >= 1 && s.n <= 100) state.n = s.n;
+      if (s.rows === 1 || s.rows === 2) state.rows = s.rows;
+      if (typeof s.title === 'string') state.title = s.title.slice(0, 40);
+      if (typeof s.name === 'string') state.name = s.name.slice(0, 20);
+      if (Array.isArray(s.verses)) state.verses = s.verses.slice(0, 100).map((v) => (typeof v === 'string' ? v.slice(0, 80) : ''));
+    } catch (e) { /* 保存なしでも動く */ }
+  }
+  function saveState() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 無視 */ }
+  }
+
+  function show(k) {
+    ['s1', 's2', 's3'].forEach((id, i) => { $(id).hidden = i !== k - 1; });
+    document.querySelectorAll('.steps li').forEach((li, i) => {
+      if (i === k - 1) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- 1. 設定 ---------- */
+  function currentRows() { return $('rows2').checked ? 2 : 1; }
+  function updateRowsHint() {
+    const n = Number($('inN').value);
+    const ok = Number.isInteger(n) && n >= 1;
+    let t = '';
+    if (!ok) t = '';
+    else if (currentRows() === 2 && n >= 2) t = '上段 ' + Math.ceil(n / 2) + '句 ／ 下段 ' + Math.floor(n / 2) + '句';
+    else if (currentRows() === 2) t = '1句のときは1段になります';
+    else t = '1段に ' + n + '句を並べます';
+    $('rowsHint').textContent = t;
+  }
+  function fillStep1() {
+    $('inN').value = state.n;
+    $('rows1').checked = state.rows === 1;
+    $('rows2').checked = state.rows === 2;
+    $('inTitle').value = state.title;
+    $('inName').value = state.name;
+    updateRowsHint();
+  }
+  $('inN').addEventListener('input', updateRowsHint);
+  $('rows1').addEventListener('change', updateRowsHint);
+  $('rows2').addEventListener('change', updateRowsHint);
+
+  $('form1').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const n = Number($('inN').value);
+    if (!Number.isInteger(n) || n < 1 || n > 100) {
+      $('err1').textContent = '句数は1〜100の整数で入力してください。';
+      $('inN').focus();
+      return;
+    }
+    $('err1').textContent = '';
+    state.n = n;
+    state.rows = currentRows();
+    state.title = $('inTitle').value.trim();
+    state.name = $('inName').value.trim();
+    saveState();
+    buildStep2();
+    show(2);
+    const first = $('v-0');
+    if (first) first.focus();
+  });
+
+  /* ---------- 2. 句の入力 ---------- */
+  function layoutHintText() {
+    const n = state.n;
+    if (state.rows === 2 && n >= 2) {
+      const top = Math.ceil(n / 2);
+      return '上段：1〜' + top + '句目 ／ 下段：' + (top + 1) + (n > top + 1 ? '〜' + n : '') + '句目';
+    }
+    return '1段：1〜' + n + '句目（右から左へ）';
+  }
+  function buildStep2() {
+    const list = $('verseList');
+    list.textContent = '';
+    for (let i = 0; i < state.n; i++) {
+      const row = document.createElement('div');
+      row.className = 'vrow';
+      const lab = document.createElement('label');
+      lab.htmlFor = 'v-' + i;
+      lab.textContent = (i + 1) + '句目';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.id = 'v-' + i;
+      inp.lang = 'ja';
+      inp.maxLength = 80;
+      inp.autocomplete = 'off';
+      inp.value = state.verses[i] || '';
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
+        ev.preventDefault();
+        const next = $('v-' + (i + 1));
+        if (next) next.focus(); else $('form2').requestSubmit();
+      });
+      row.appendChild(lab);
+      row.appendChild(inp);
+      list.appendChild(row);
+    }
+    $('layoutHint').textContent = layoutHintText();
+    $('err2').textContent = '';
+  }
+  function readVerses() {
+    const v = [];
+    for (let i = 0; i < state.n; i++) v.push($('v-' + i).value);
+    return v;
+  }
+  $('btnExample').addEventListener('click', () => {
+    for (let i = 0; i < Math.min(state.n, EX.length); i++) $('v-' + i).value = EX[i];
+    $('err2').textContent = '';
+  });
+  $('btnBack1').addEventListener('click', () => {
+    state.verses = readVerses();
+    saveState();
+    fillStep1();
+    show(1);
+  });
+  $('form2').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = readVerses();
+    if (!v.some((s) => s.trim())) {
+      $('err2').textContent = '句を1つ以上入力してください。';
+      $('v-0').focus();
+      return;
+    }
+    state.verses = v;
+    saveState();
+    show(3);
+    renderSheet();
+  });
+
+  /* ---------- 3. 仕上がり：縦書きをcanvasに描く ---------- */
+  const FONT = '"Shippori Mincho","Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif';
+  const ROT = new Set(Array.from('ー－―—‐−─~〜～…⋯（）()「」『』［］[]{}｛｝〈〉《》【】〔〕:：;；=＝-'));
+  const PUNCT = new Set(Array.from('、。，．,.'));
+  const SMALL = new Set(Array.from('ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ'));
+
+  function adv(text, charH) {
+    let a = 0;
+    for (const ch of Array.from(text)) a += /\s/.test(ch) ? charH * 0.6 : charH;
+    return a;
+  }
+  function drawVertical(ctx, text, cx, topY, fs, charH) {
+    let y = topY;
+    for (const ch of Array.from(text)) {
+      if (/\s/.test(ch)) { y += charH * 0.6; continue; }
+      const cy = y + charH / 2;
+      if (ROT.has(ch)) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI / 2);
+        ctx.fillText(ch, 0, 0);
+        ctx.restore();
+      } else if (PUNCT.has(ch)) {
+        ctx.fillText(ch, cx + fs * 0.55, cy - fs * 0.55);
+      } else if (SMALL.has(ch)) {
+        ctx.fillText(ch, cx + fs * 0.1, cy - fs * 0.1);
+      } else {
+        ctx.fillText(ch, cx, cy);
+      }
+      y += charH;
+    }
+  }
+  async function loadFonts(text) {
+    if (!document.fonts || !document.fonts.load) return;
+    const t = Array.from(new Set(Array.from(text))).join('') || 'あ';
+    try {
+      await Promise.race([
+        Promise.all([
+          document.fonts.load('400 52px "Shippori Mincho"', t),
+          document.fonts.load('600 60px "Shippori Mincho"', t)
+        ]),
+        new Promise((r) => setTimeout(r, 8000))
+      ]);
+    } catch (e) { /* 代替フォントで続行 */ }
+  }
+
+  async function buildCanvas() {
+    const fs = 52, charH = fs * 1.18, pitch = fs * 2.1, M = fs * 1.8;
+    const n = state.n;
+    const rows = Math.min(state.rows, n);
+    const perRow = Math.ceil(n / rows);
+    const showNum = $('optNum').checked;
+    const verses = state.verses.slice(0, n).map((v) => v.trim());
+    while (verses.length < n) verses.push('');
+    const title = state.title, name = state.name;
+    const maxLen = Math.max(charH * 3, ...verses.map((v) => adv(v, charH)));
+
+    await loadFonts(title + name + verses.join('') + '0123456789');
+
+    const titleSize = fs * 1.15, nameSize = fs * 0.78;
+    const mctx = document.createElement('canvas').getContext('2d');
+    mctx.font = '600 ' + titleSize + 'px ' + FONT;
+    const tw = title ? mctx.measureText(title).width : 0;
+    mctx.font = '400 ' + nameSize + 'px ' + FONT;
+    const nw = name ? mctx.measureText(name).width : 0;
+
+    let y = M, titleY = 0, nameY = 0, ruleY = null;
+    if (title) { titleY = y + titleSize / 2; y += titleSize + fs * 0.45; }
+    if (name) { nameY = y + nameSize / 2; y += nameSize + fs * 0.45; }
+    if (title || name) { ruleY = y; y += fs * 1.1; }
+
+    const numH = showNum ? fs * 0.9 : 0;
+    const rowH = numH + maxLen;
+    const gap = fs * 1.4;
+    const H = y + rows * rowH + (rows - 1) * gap + M;
+    const W = Math.max(perRow * pitch, tw, nw, fs * 8) + 2 * M;
+    const scale = Math.min(2, 15000 / Math.max(W, H));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (title) {
+      ctx.font = '600 ' + titleSize + 'px ' + FONT;
+      ctx.fillText(title, W / 2, titleY);
+    }
+    if (name) {
+      ctx.font = '400 ' + nameSize + 'px ' + FONT;
+      ctx.fillText(name, W / 2, nameY);
+    }
+    if (ruleY !== null) {
+      ctx.strokeStyle = '#1a1a1a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(M, ruleY);
+      ctx.lineTo(W - M, ruleY);
+      ctx.stroke();
+    }
+
+    const gridRight = (W + perRow * pitch) / 2;
+    for (let i = 0; i < n; i++) {
+      const r = rows === 2 && i >= perRow ? 1 : 0;
+      const c = r ? i - perRow : i;
+      const cx = gridRight - pitch / 2 - c * pitch;
+      const top = y + r * (rowH + gap);
+      if (showNum) {
+        ctx.fillStyle = '#777777';
+        ctx.font = '400 ' + fs * 0.5 + 'px ' + FONT;
+        ctx.fillText(String(i + 1), cx, top + fs * 0.3);
+      }
+      ctx.fillStyle = '#1a1a1a';
+      ctx.font = '400 ' + fs + 'px ' + FONT;
+      drawVertical(ctx, verses[i], cx, top + numH, fs, charH);
+    }
+    return canvas;
+  }
+
+  let token = 0, lastCanvas = null, lastUrl = null, pngBlob = null;
+  function setBusy(b) {
+    $('btnPng').disabled = b;
+    $('btnPdf').disabled = b;
+  }
+  async function renderSheet() {
+    const my = ++token;
+    setBusy(true);
+    $('status').textContent = '作成中…';
+    let canvas;
+    try { canvas = await buildCanvas(); } catch (e) {
+      if (my === token) $('status').textContent = '作成に失敗しました。設定を見直して、もう一度お試しください。';
+      return;
+    }
+    if (my !== token) return;
+    lastCanvas = canvas;
+    canvas.toBlob((b) => {
+      if (my !== token || !b) return;
+      pngBlob = b;
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastUrl = URL.createObjectURL(b);
+      const img = $('sheetImg');
+      img.src = lastUrl;
+      img.alt = (state.title ? state.title + '、' : '') + (state.name ? state.name + '、' : '') + '縦書きの俳句連作（' + state.n + '句）';
+      $('status').textContent = '';
+      setBusy(false);
+    }, 'image/png');
+  }
+  $('optNum').addEventListener('change', renderSheet);
+  $('btnBack2').addEventListener('click', () => { token++; buildStep2(); show(2); });
+  $('btnBack1b').addEventListener('click', () => { token++; fillStep1(); show(1); });
+
+  /* ---------- 保存 ---------- */
+  let dl; // undefined=未確認 / null=使えない
+  async function getDl() {
+    if (dl !== undefined) return dl;
+    try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+    return dl;
+  }
+  getDl().then((d) => {
+    if (!d) { $('saveBtns').hidden = true; $('noSave').hidden = false; }
+  });
+
+  function baseName() {
+    const t = (state.title || '').replace(/[\\/:*?"<>|]/g, '').trim();
+    return t || '俳句連作';
+  }
+  async function saveFile(filename, data) {
+    const d = await getDl();
+    if (!d) { $('saveBtns').hidden = true; $('noSave').hidden = false; return; }
+    setBusy(true);
+    try {
+      const r = await d.save({ filename, data });
+      $('status').textContent = r && r.status === 'saved' ? '保存しました。' : '';
+    } catch (err) {
+      const code = err && err.code;
+      let m = '保存できませんでした。';
+      if (code === 'declined') m = '保存をキャンセルしました。';
+      else if (code === 'rate_limited') m = '少し待ってからもう一度お試しください。';
+      else if (code === 'host_unavailable') m = 'このアプリでは保存できません。ブラウザか、パソコンでこのページを開いてください。';
+      $('status').textContent = m;
+    }
+    setBusy(false);
+  }
+
+  $('btnPng').addEventListener('click', () => {
+    if (!pngBlob) return;
+    saveFile(baseName() + '.png', pngBlob);
+  });
+  $('btnPdf').addEventListener('click', async () => {
+    if (!lastCanvas) return;
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      $('status').textContent = 'PDFの作成部品を読み込めませんでした。PNGで保存してください。';
+      return;
+    }
+    try {
+      const canvas = lastCanvas;
+      const land = canvas.width > canvas.height;
+      const pdf = new window.jspdf.jsPDF({ orientation: land ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+      const pw = pdf.internal.pageSize.getWidth();
+      const ph = pdf.internal.pageSize.getHeight();
+      const mar = 10;
+      const sc = Math.min((pw - 2 * mar) / canvas.width, (ph - 2 * mar) / canvas.height);
+      const w = canvas.width * sc, h = canvas.height * sc;
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - w) / 2, (ph - h) / 2, w, h, undefined, 'FAST');
+      await saveFile(baseName() + '.pdf', pdf.output('blob'));
+    } catch (e) {
+      $('status').textContent = 'PDFを作成できませんでした。PNGで保存してください。';
+    }
+  });
+
+  /* ---------- 起動 ---------- */
+  loadState();
+  fillStep1();
+  show(1);
+})();
+</script>
+
+</body></html>
