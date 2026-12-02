@@ -427,7 +427,7 @@ textarea {
   }
   // 改行ごとに1句。空の行は無視する
   function readVerses() {
-    return $('inVerses').value.split(/\r?\n/).map((s) => s.trim().slice(0, 80)).filter(Boolean);
+    return $('inVerses').value.split(/\r?\n/).map((s) => s.normalize('NFC').trim().slice(0, 80)).filter(Boolean);
   }
   function updateCount() {
     const c = readVerses().length;
@@ -484,14 +484,17 @@ textarea {
   // 半角の英数字・記号は連続する部分をひとまとまりにして横倒しにする（上から下へ読む）。
   // 全角は縦に1マスずつ並べる。
   const HALFKANA = /[｡-ﾟ]/;
-  const TOKEN = /[!-~](?:[!-~ ]*[!-~])?|[\s\S]/gu;
+  // 横倒しにする文字：半角の英数字・記号と、ñ・é・ü・¿ などのラテン文字（×÷は除く）
+  const LATIN = '\\u0021-\\u007E\\u00A1\\u00BF\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u0300-\\u036F';
+  const TOKEN = new RegExp('[' + LATIN + '](?:[' + LATIN + ' ]*[' + LATIN + '])?|[\\s\\S]', 'gu');
+  const LATIN_START = new RegExp('^[' + LATIN + ']');
   const mctx2 = document.createElement('canvas').getContext('2d');
   function toItems(text, fs, charH) {
     mctx2.font = '400 ' + fs + 'px ' + FONT;
     const items = [];
     for (const m of text.matchAll(TOKEN)) {
       const tk = m[0];
-      if (/^[!-~]/.test(tk)) {
+      if (LATIN_START.test(tk)) {
         items.push({ ch: tk, w: mctx2.measureText(tk).width + fs * 0.12, side: true });
       } else if (tk === '　') {
         items.push({ ch: tk, w: charH });
