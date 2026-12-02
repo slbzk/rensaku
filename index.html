@@ -19,6 +19,7 @@
   --err: #a3302a;
   --display: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
   --body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -45,6 +46,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--bg);
@@ -105,6 +107,18 @@ input[type="text"], input[type="number"] {
 .sheet img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .opt { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
 .status { min-height: 1.7em; margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
+.panel h2.later { margin-top: 30px; }
+.opt { flex-wrap: wrap; }
+.seg.sm label { padding: 5px 16px; font-size: .92rem; }
+.works { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.work { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.work .open { flex: 1 1 12em; min-width: 0; text-align: left; font: inherit; color: var(--fg); background: transparent; border: 0; padding: 10px 14px; cursor: pointer; border-radius: 6px; }
+.work .open strong { display: block; font: 600 1.05rem/1.5 var(--display); overflow-wrap: anywhere; }
+.work .open span { color: var(--muted); font-size: .82rem; }
+.work .side { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px 14px; margin-left: auto; }
+.mini { font: 400 .85rem var(--body); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.mini.danger { border-color: var(--err); color: var(--err); }
+.ask { font-size: .85rem; color: var(--muted); }
 </style>
 
 <div class="wrap" lang="ja">
@@ -120,13 +134,20 @@ input[type="text"], input[type="number"] {
     </div>
   </header>
 
-  <ol class="steps" aria-label="進行状況">
+  <ol class="steps" id="stepsNav" aria-label="進行状況" hidden>
     <li aria-current="step">1 設定</li>
     <li>2 句の入力</li>
     <li>3 仕上がり</li>
   </ol>
 
-  <section id="s1" class="panel" aria-labelledby="h1a">
+  <section id="s0" class="panel" aria-labelledby="h0a">
+    <div class="actions"><button class="btn" type="button" id="btnNew">新規作成</button></div>
+    <h2 class="later" id="h0a">作成済</h2>
+    <ul class="works" id="workList"></ul>
+    <p class="hint" id="noWorks">まだありません。</p>
+  </section>
+
+  <section id="s1" class="panel" aria-labelledby="h1a" hidden>
     <h2 id="h1a">設定</h2>
     <form id="form1" novalidate>
       <div class="pair">
@@ -153,7 +174,10 @@ input[type="text"], input[type="number"] {
         <input id="inName" type="text" maxlength="20" placeholder="例：春風" autocomplete="off">
       </div>
       <p class="err" id="err1" role="alert"></p>
-      <div class="actions"><button class="btn" type="submit">決定</button></div>
+      <div class="actions">
+        <button class="btn ghost" type="button" id="btnHome1">一覧へ</button>
+        <button class="btn" type="submit">決定</button>
+      </div>
     </form>
   </section>
 
@@ -176,6 +200,13 @@ input[type="text"], input[type="number"] {
   <section id="s3" class="panel" aria-labelledby="h3a" hidden>
     <h2 id="h3a">仕上がり</h2>
     <div class="tools">
+      <div class="opt">
+        <span id="justLegend">句の配置</span>
+        <div class="seg sm" role="radiogroup" aria-labelledby="justLegend">
+          <input type="radio" name="just" id="just0" value="0" checked><label for="just0">そのまま</label>
+          <input type="radio" name="just" id="just1" value="1"><label for="just1">均等割り付け</label>
+        </div>
+      </div>
       <label class="opt"><input type="checkbox" id="optNum"> 句の番号を入れる</label>
     </div>
     <div class="sheet"><img id="sheetImg" alt="縦書きの俳句連作"></div>
@@ -184,10 +215,10 @@ input[type="text"], input[type="number"] {
       <button class="btn" type="button" id="btnPng">PNGで保存</button>
       <button class="btn" type="button" id="btnPdf">PDFで保存</button>
     </div>
-    <p class="hint" id="noSave" hidden>この画面ではファイル保存を使えません。上の画像を長押し（または右クリック）して保存するか、Claudeのアプリやブラウザでこのページを開いてください。</p>
     <div class="actions">
       <button class="btn ghost" type="button" id="btnBack2">句を直す</button>
       <button class="btn ghost" type="button" id="btnBack1b">設定を直す</button>
+      <button class="btn ghost" type="button" id="btnHome3">一覧へ</button>
     </div>
   </section>
 </div>
@@ -197,8 +228,11 @@ input[type="text"], input[type="number"] {
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const KEY = 'haiku-renzoku-v1';
-  const state = { n: 5, rows: 1, title: '', name: '', verses: [] };
+  const KEY = 'haiku-renzoku-works-v2';
+  const blankState = () => ({ id: null, n: 5, rows: 1, title: '', name: '', verses: [], num: false, justify: false });
+  const state = blankState();
+  let works = [];
+  let confirmId = null;
   // 例の句はいずれも著作権の切れた古典
   const EX = [
     '古池や蛙飛びこむ水の音',
@@ -209,28 +243,130 @@ input[type="text"], input[type="number"] {
     '名月をとってくれろと泣く子かな'
   ];
 
-  function loadState() {
-    try {
-      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (!s || typeof s !== 'object') return;
-      if (Number.isInteger(s.n) && s.n >= 1 && s.n <= 100) state.n = s.n;
-      if (s.rows === 1 || s.rows === 2) state.rows = s.rows;
-      if (typeof s.title === 'string') state.title = s.title.slice(0, 40);
-      if (typeof s.name === 'string') state.name = s.name.slice(0, 20);
-      if (Array.isArray(s.verses)) state.verses = s.verses.slice(0, 100).map((v) => (typeof v === 'string' ? v.slice(0, 80) : ''));
-    } catch (e) { /* 保存なしでも動く */ }
+  /* ---------- 作成済の保存（このブラウザのlocalStorage） ---------- */
+  function cleanWork(s) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string') return null;
+    if (!Number.isInteger(s.n) || s.n < 1 || s.n > 100) return null;
+    return {
+      id: s.id.slice(0, 40),
+      n: s.n,
+      rows: s.rows === 2 ? 2 : 1,
+      title: typeof s.title === 'string' ? s.title.slice(0, 40) : '',
+      name: typeof s.name === 'string' ? s.name.slice(0, 20) : '',
+      verses: Array.isArray(s.verses) ? s.verses.slice(0, 100).map((v) => (typeof v === 'string' ? v.slice(0, 80) : '')) : [],
+      num: s.num === true,
+      justify: s.justify === true,
+      updated: Number.isFinite(s.updated) ? s.updated : 0
+    };
   }
-  function saveState() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 無視 */ }
+  function loadWorks() {
+    try {
+      const a = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (Array.isArray(a)) works = a.map(cleanWork).filter(Boolean);
+    } catch (e) { works = []; }
+  }
+  function saveWorks() {
+    try { localStorage.setItem(KEY, JSON.stringify(works)); } catch (e) { /* 保存できなくても作成は続けられる */ }
+  }
+  function saveCurrent() {
+    if (!state.id) state.id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const rec = {
+      id: state.id, n: state.n, rows: state.rows, title: state.title, name: state.name,
+      verses: state.verses.slice(), num: !!state.num, justify: !!state.justify, updated: Date.now()
+    };
+    const i = works.findIndex((w) => w.id === rec.id);
+    if (i >= 0) works[i] = rec; else works.unshift(rec);
+    saveWorks();
   }
 
   function show(k) {
-    ['s1', 's2', 's3'].forEach((id, i) => { $(id).hidden = i !== k - 1; });
+    ['s0', 's1', 's2', 's3'].forEach((id, i) => { $(id).hidden = i !== k; });
+    $('stepsNav').hidden = k === 0;
     document.querySelectorAll('.steps li').forEach((li, i) => {
       if (i === k - 1) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
   }
+
+  /* ---------- 0. 新規作成と作成済 ---------- */
+  function renderHome() {
+    const ul = $('workList');
+    ul.textContent = '';
+    const sorted = works.slice().sort((a, b) => b.updated - a.updated);
+    $('noWorks').hidden = sorted.length > 0;
+    sorted.forEach((w) => {
+      const li = document.createElement('li');
+      li.className = 'work';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'open';
+      const t = document.createElement('strong');
+      t.textContent = w.title || '無題';
+      const meta = document.createElement('span');
+      meta.textContent = [w.name, w.n + '句', Math.min(w.rows, w.n) + '段'].filter(Boolean).join(' ・ ');
+      open.appendChild(t);
+      open.appendChild(meta);
+      open.addEventListener('click', () => openWork(w.id));
+      li.appendChild(open);
+
+      const side = document.createElement('div');
+      side.className = 'side';
+      if (confirmId === w.id) {
+        const ask = document.createElement('span');
+        ask.className = 'ask';
+        ask.textContent = '削除しますか？';
+        const yes = document.createElement('button');
+        yes.type = 'button';
+        yes.className = 'mini danger';
+        yes.textContent = '削除する';
+        yes.addEventListener('click', () => {
+          works = works.filter((x) => x.id !== w.id);
+          confirmId = null;
+          saveWorks();
+          renderHome();
+        });
+        const no = document.createElement('button');
+        no.type = 'button';
+        no.className = 'mini';
+        no.textContent = 'やめる';
+        no.addEventListener('click', () => { confirmId = null; renderHome(); });
+        side.appendChild(ask);
+        side.appendChild(yes);
+        side.appendChild(no);
+      } else {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'mini';
+        del.textContent = '削除';
+        del.setAttribute('aria-label', (w.title || '無題') + 'を削除');
+        del.addEventListener('click', () => { confirmId = w.id; renderHome(); });
+        side.appendChild(del);
+      }
+      li.appendChild(side);
+      ul.appendChild(li);
+    });
+  }
+  function goHome() {
+    token++;
+    confirmId = null;
+    renderHome();
+    show(0);
+  }
+  function openWork(id) {
+    const w = works.find((x) => x.id === id);
+    if (!w) return;
+    Object.assign(state, { id: w.id, n: w.n, rows: w.rows, title: w.title, name: w.name, verses: w.verses.slice(), num: w.num, justify: w.justify });
+    syncOpts();
+    show(3);
+    renderSheet();
+  }
+  $('btnNew').addEventListener('click', () => {
+    Object.assign(state, blankState());
+    fillStep1();
+    show(1);
+  });
+  $('btnHome1').addEventListener('click', goHome);
+  $('btnHome3').addEventListener('click', goHome);
 
   /* ---------- 1. 設定 ---------- */
   function currentRows() { return $('rows2').checked ? 2 : 1; }
@@ -269,7 +405,6 @@ input[type="text"], input[type="number"] {
     state.rows = currentRows();
     state.title = $('inTitle').value.trim();
     state.name = $('inName').value.trim();
-    saveState();
     buildStep2();
     show(2);
     const first = $('v-0');
@@ -325,7 +460,6 @@ input[type="text"], input[type="number"] {
   });
   $('btnBack1').addEventListener('click', () => {
     state.verses = readVerses();
-    saveState();
     fillStep1();
     show(1);
   });
@@ -338,7 +472,8 @@ input[type="text"], input[type="number"] {
       return;
     }
     state.verses = v;
-    saveState();
+    saveCurrent();
+    syncOpts();
     show(3);
     renderSheet();
   });
@@ -354,10 +489,16 @@ input[type="text"], input[type="number"] {
     for (const ch of Array.from(text)) a += /\s/.test(ch) ? charH * 0.6 : charH;
     return a;
   }
-  function drawVertical(ctx, text, cx, topY, fs, charH) {
-    let y = topY;
-    for (const ch of Array.from(text)) {
-      if (/\s/.test(ch)) { y += charH * 0.6; continue; }
+  // targetLen を渡すと、その長さに文字を均等に割り付ける（均等割り付け）
+  function drawVertical(ctx, text, cx, topY, fs, charH, targetLen) {
+    const items = Array.from(text).map((ch) => ({ ch, w: /\s/.test(ch) ? charH * 0.6 : charH }));
+    const total = items.reduce((a, it) => a + it.w, 0);
+    let gap = 0, y = topY;
+    if (targetLen && items.length > 1) gap = Math.max(0, (targetLen - total) / (items.length - 1));
+    else if (targetLen && items.length === 1) y = topY + (targetLen - total) / 2;
+    for (const it of items) {
+      const ch = it.ch;
+      if (/\s/.test(ch)) { y += it.w + gap; continue; }
       const cy = y + charH / 2;
       if (ROT.has(ch)) {
         ctx.save();
@@ -372,7 +513,7 @@ input[type="text"], input[type="number"] {
       } else {
         ctx.fillText(ch, cx, cy);
       }
-      y += charH;
+      y += it.w + gap;
     }
   }
   async function loadFonts(text) {
@@ -394,7 +535,7 @@ input[type="text"], input[type="number"] {
     const n = state.n;
     const rows = Math.min(state.rows, n);
     const perRow = Math.ceil(n / rows);
-    const showNum = $('optNum').checked;
+    const showNum = !!state.num;
     const verses = state.verses.slice(0, n).map((v) => v.trim());
     while (verses.length < n) verses.push('');
     const title = state.title, name = state.name;
@@ -462,7 +603,7 @@ input[type="text"], input[type="number"] {
       }
       ctx.fillStyle = '#1a1a1a';
       ctx.font = '400 ' + fs + 'px ' + FONT;
-      drawVertical(ctx, verses[i], cx, top + numH, fs, charH);
+      drawVertical(ctx, verses[i], cx, top + numH, fs, charH, state.justify ? maxLen : 0);
     }
     return canvas;
   }
@@ -495,7 +636,20 @@ input[type="text"], input[type="number"] {
       setBusy(false);
     }, 'image/png');
   }
-  $('optNum').addEventListener('change', renderSheet);
+  function syncOpts() {
+    $('optNum').checked = !!state.num;
+    $('just1').checked = !!state.justify;
+    $('just0').checked = !state.justify;
+  }
+  function optsChanged() {
+    state.num = $('optNum').checked;
+    state.justify = $('just1').checked;
+    if (state.id) saveCurrent();
+    renderSheet();
+  }
+  $('optNum').addEventListener('change', optsChanged);
+  $('just0').addEventListener('change', optsChanged);
+  $('just1').addEventListener('change', optsChanged);
   $('btnBack2').addEventListener('click', () => { token++; buildStep2(); show(2); });
   $('btnBack1b').addEventListener('click', () => { token++; fillStep1(); show(1); });
 
@@ -506,9 +660,17 @@ input[type="text"], input[type="number"] {
     try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
     return dl;
   }
-  getDl().then((d) => {
-    if (!d) { $('saveBtns').hidden = true; $('noSave').hidden = false; }
-  });
+  // 通常のブラウザ（GitHub Pagesなど）では、リンクのdownload属性で直接保存する
+  function directDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
 
   function baseName() {
     const t = (state.title || '').replace(/[\\/:*?"<>|]/g, '').trim();
@@ -516,7 +678,11 @@ input[type="text"], input[type="number"] {
   }
   async function saveFile(filename, data) {
     const d = await getDl();
-    if (!d) { $('saveBtns').hidden = true; $('noSave').hidden = false; return; }
+    if (!d) {
+      directDownload(data, filename);
+      $('status').textContent = 'ダウンロードを開始しました。ブラウザの保存先を確認してください。';
+      return;
+    }
     setBusy(true);
     try {
       const r = await d.save({ filename, data });
@@ -559,9 +725,10 @@ input[type="text"], input[type="number"] {
   });
 
   /* ---------- 起動 ---------- */
-  loadState();
+  loadWorks();
   fillStep1();
-  show(1);
+  renderHome();
+  show(0);
 })();
 </script>
 
