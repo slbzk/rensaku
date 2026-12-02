@@ -479,6 +479,8 @@ textarea {
   const FONT = '"Shippori Mincho","Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif';
   const ROT = new Set(Array.from('ー－―—‐−─~〜～…⋯（）()「」『』［］[]{}｛｝〈〉《》【】〔〕:：;；=＝-'));
   const PUNCT = new Set(Array.from('、。，．'));
+  // 長音符とダッシュ。canvasではフォントの縦書き用字形（vert）を呼び出せないため、縦棒として描く
+  const BAR = new Set(Array.from('ー―—─'));
   const SMALL = new Set(Array.from('ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ'));
 
   // 半角の英数字・記号は連続する部分をひとまとまりにして横倒しにする（上から下へ読む）。
@@ -522,7 +524,14 @@ textarea {
       const ch = it.ch;
       if (!it.side && /\s/.test(ch)) { y += it.w + gap; continue; }
       const cy = y + it.w / 2;
-      if (it.side || ROT.has(ch)) {
+      if (BAR.has(ch)) {
+        // 縦組みの「ー」は縦画の太さで、字形の長さ（字面）に合わせた縦棒にする
+        const m = ctx.measureText(ch);
+        const ink = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+        const L = ink > 0 ? Math.min(fs * 1.1, Math.max(fs * 0.6, ink)) : fs * 0.9;
+        const T = fs * 0.075;
+        ctx.fillRect(cx - T / 2, cy - L / 2, T, L);
+      } else if (it.side || ROT.has(ch)) {
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(Math.PI / 2);
